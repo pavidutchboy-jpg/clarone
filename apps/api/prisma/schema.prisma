@@ -1,0 +1,166 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  LANDLORD
+  TENANT
+  ADMIN
+}
+
+enum PropertyStatus {
+  ACTIVE
+  RENTED
+  INACTIVE
+}
+
+enum InvitationStatus {
+  PENDING
+  IN_PROGRESS
+  COMPLETED
+  EXPIRED
+}
+
+enum VerifyStep {
+  CONSENT
+  IDENTITY
+  INCOME
+  CREDIT
+  COMPLETE
+}
+
+enum CheckStatus {
+  PENDING
+  PASSED
+  FAILED
+  MANUAL_REVIEW
+}
+
+enum Recommendation {
+  APPROVE
+  REVIEW
+  DECLINE
+}
+
+model User {
+  id                     String    @id @default(cuid())
+  email                  String    @unique
+  passwordHash           String
+  role                   Role      @default(LANDLORD)
+  firstName              String
+  lastName               String
+  phone                  String?
+  emailVerified          Boolean   @default(false)
+  emailVerificationToken String?   @unique
+  emailVerifyExpiry      DateTime?
+  createdAt              DateTime  @default(now())
+  updatedAt              DateTime  @updatedAt
+
+  properties  Property[]
+  invitations Invitation[] @relation("LandlordInvitations")
+
+  @@index([email])
+}
+
+model Property {
+  id          String         @id @default(cuid())
+  landlordId  String
+  address     String
+  unit        String?
+  city        String
+  province    String
+  postalCode  String
+  monthlyRent Int
+  status      PropertyStatus @default(ACTIVE)
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+
+  landlord    User         @relation(fields: [landlordId], references: [id])
+  invitations Invitation[]
+
+  @@index([landlordId])
+}
+
+model Invitation {
+  id          String           @id @default(cuid())
+  landlordId  String
+  propertyId  String
+  tenantEmail String
+  token       String           @unique @default(cuid())
+  status      InvitationStatus @default(PENDING)
+  expiresAt   DateTime
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+
+  landlord Property            @relation(fields: [propertyId], references: [id])
+  user     User                @relation("LandlordInvitations", fields: [landlordId], references: [id])
+  session  VerificationSession?
+
+  @@index([token])
+  @@index([landlordId])
+  @@index([tenantEmail])
+}
+
+model VerificationSession {
+  id               String      @id @default(cuid())
+  invitationId     String      @unique
+  tenantEmail      String
+  step             VerifyStep  @default(CONSENT)
+  consentGivenAt   DateTime?
+  consentIp        String?
+  identityStatus   CheckStatus @default(PENDING)
+  identityProvider String?
+  identityRef      String?
+  incomeStatus     CheckStatus @default(PENDING)
+  incomeProvider   String?
+  incomeRef        String?
+  incomeData       Json?
+  creditStatus     CheckStatus @default(PENDING)
+  creditRef        String?
+  creditData       Json?
+  fraudScore       Int?
+  fraudFlags       String[]
+  createdAt        DateTime    @default(now())
+  updatedAt        DateTime    @updatedAt
+
+  invitation Invitation @relation(fields: [invitationId], references: [id])
+  report     Report?
+}
+
+model Report {
+  id             String         @id @default(cuid())
+  sessionId      String         @unique
+  landlordId     String
+  propertyId     String
+  tenantEmail    String
+  overallScore   Int
+  recommendation Recommendation
+  sealHash       String         @unique
+  pdfStorageKey  String?
+  viewCount      Int            @default(0)
+  createdAt      DateTime       @default(now())
+
+  session VerificationSession @relation(fields: [sessionId], references: [id])
+
+  @@index([landlordId])
+  @@index([sealHash])
+}
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  userId     String?
+  action     String
+  entityType String
+  entityId   String
+  metadata   Json?
+  ipAddress  String?
+  createdAt  DateTime @default(now())
+
+  @@index([entityType, entityId])
+  @@index([userId])
+}
